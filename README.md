@@ -79,8 +79,51 @@ Mic ──► FE ──POST /transcribe──► BE ──► ffmpeg ──► P
   - psycopg's binary DLL is blocked by Windows Smart App Control, so I switched to **pg8000** (pure Python) and wrote a small connection pool ([BE/db.py](BE/db.py)).
   - Neon drops idle connections, so the pool health-checks each connection before reusing it, and retires connections after 120 s idle or 600 s total.
   - Tables are created or upgraded on startup (`CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`), so no migration step is needed.
-- **Accuracy over speed in speech-to-text.** Groq's `whisper-large-v3` was 3–5× faster but changed what learners said ("two brothers" became "a teacher"), so I kept OpenAI. See [docs/speech-to-text-groq-trial.md](docs/speech-to-text-groq-trial.md).
+- **Speech-to-text that keeps the learner's mistakes.** A tutor can only correct what it's shown, so the transcriber has to write "I go to market", not tidy it into "I went to the market". That ruled out several models; see [Speech-to-text: models tried, and why Parakeet](#speech-to-text-models-tried-and-why-parakeet).
 - **Testable core.** Scene validation, `cache_key` and the IST day-splitting live in modules that use neither the database nor OpenAI ([BE/scenes.py](BE/scenes.py), [BE/activity.py](BE/activity.py)), and are covered by pytest. The dialogue parser and line scorer are covered by Vitest.
+
+## Speech-to-text: models tried, and why Parakeet
+
+The app needs a transcriber that does three things at once: keep the learner's grammar mistakes, understand Indian-accented English, and answer in about a second on a laptop CPU. Most models manage two of the three.
+
+**Now in use:** NVIDIA `parakeet-tdt-0.6b-v2` (open source, CC-BY-4.0), run locally through ONNX Runtime with 8-bit weights ([BE/verbatim.py](BE/verbatim.py)). It gets no prompt and no script hint.
+
+### What was used before, and why each was replaced
+
+| # | Model | Where it ran | Why it was replaced |
+| - | ----- | ------------ | ------------------- |
+| 1 | Browser Web Speech API | Chrome/Edge | Used at first for scene practice. It only works in Chrome and Edge and struggled with accented or hesitant speech. |
+| 2 | OpenAI `gpt-4o-mini-transcribe` | OpenAI API (paid) | Fast (~1 s) and good with accents, but it quietly fixes grammar. In scene practice it was also given the script line as a hint and copied the script's wording, so lines spoken with mistakes scored 95–100%. |
+| 3 | Groq `whisper-large-v3` | Groq API | A trial only. 3–5× faster, but it changed what learners said ("two brothers" became "a teacher"). See [docs/speech-to-text-groq-trial.md](docs/speech-to-text-groq-trial.md). |
+| 4 | `facebook/wav2vec2-large-960h-lv60-self` | Local CPU | It has no language model, so it keeps mistakes perfectly, but it was trained only on American audiobooks. Real Indian-accented speech came out garbled: "I go market yesterday" became "i go mo ge rester". |
+| 5 | `openai/whisper-small.en` | Local CPU (transformers) | Understood the accent, but corrected mistakes in long lines ("I builded" became "I built"), took about 3 s per short line and about 4 GB of memory, which pushed a 16 GB laptop into swapping. |
+| 6 | **NVIDIA `parakeet-tdt-0.6b-v2`** | Local CPU (ONNX Runtime) | **Current.** |
+
+### Why Parakeet
+
+I compared the candidates on 12 learner sentences containing 26 planted grammar mistakes ("he have two brother", "she didn't went", "I builded"), spoken by an Indian-accented text-to-speech voice:
+
+| Model | Mistakes kept | Mistakes silently corrected | Word error rate |
+| ----- | ------------- | --------------------------- | --------------- |
+| **Parakeet TDT 0.6b v2** (free, in use) | **26/26** | **0** | 0.6% |
+| `gpt-4o-mini-transcribe` (paid) | 26/26 | 1 | 0.1% |
+| Whisper `small.en` | 25/26 | 3 | 0.6% |
+| Whisper `medium.en` | 26/26 | 2 | 0.4% |
+| Whisper `large-v3-turbo` | 26/26 | 1 | 0.4% |
+| Moonshine `base` | 25/26 | 1 | 1.2% |
+| Distil-Whisper `distil-small.en` | 22/26 | 5 | 4.0% |
+
+- **It kept every mistake and corrected none**, which no other candidate did, including the paid one.
+- **It's fast on a CPU:** about 0.2 s for a 4-second line, 1.1 s for 26 seconds and 3.4 s for 57 seconds (Intel i7-13620H, no GPU). Whisper `small.en` took about 3 s for a short line; `medium.en` and `large-v3-turbo` were far too slow to use without a GPU.
+- **It's free and private:** audio never leaves the machine, and there is no per-request cost.
+- **It's light:** the backend uses about 1.8 GB of memory, against about 4 GB with Whisper in transformers.
+
+### Known limits
+
+- **The comparison used synthetic voices.** A text-to-speech voice is cleaner than a real microphone. On real, hesitant speech Parakeet sometimes turns sounds around a pause into stray one-word sentences ("Nappy.", "Sides.") or drops a phrase, so it still needs measuring on real learner recordings.
+- **The live caption is a different recogniser.** While the learner speaks, the words on screen come from the browser's Web Speech API, which is instant but may tidy grammar. It's only a draft: Kai, Ila and scene scoring use Parakeet's transcript, which replaces the draft when the recording stops.
+- **Windows background throttling.** Windows 11 slows processes whose window isn't in front, which made transcription about 10× slower while the backend's terminal sat behind the browser. The backend opts out of this at startup.
+- **faster-whisper was not an option here:** Windows Smart App Control blocks the newest CTranslate2 DLL it depends on.
 
 ## Tech stack
 
