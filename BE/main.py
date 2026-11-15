@@ -3,7 +3,6 @@ import base64
 import json
 import logging
 import os
-import tempfile
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -17,6 +16,7 @@ from pydantic import BaseModel, Field
 load_dotenv()
 
 # Loaded after .env, since scenes reads its voice settings from the environment.
+import verbatim  # noqa: E402
 from activity import MAX_HEARTBEAT_SECONDS, add_activity, today  # noqa: E402
 from db import ConnectionPool  # noqa: E402
 from scenes import (  # noqa: E402
@@ -69,6 +69,8 @@ pool = ConnectionPool(DATABASE_URL, max_size=10, max_idle=120, max_lifetime=600)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    # The local model is the only speech-to-text, so a failure here stops startup.
+    await asyncio.to_thread(verbatim.load)
     yield
     pool.close()
 
@@ -82,6 +84,9 @@ SYSTEM_PROMPT = """Your name is Kai. If the user asks who you are, introduce you
 You're an expert voice agent. You are given the transcript of what
 user has said using voice. Respond as a voice agent because your response may be
 converted back to audio and played to the user.
+
+The transcript is word for word and may contain misheard or garbled words. If you can't
+tell what the user meant, ask them to say it again.
 
 When the user asks you to write or create a dialogue, scene, script or role-play between
 two characters, don't write it yourself: call create_scene.
@@ -126,12 +131,6 @@ CREATE_SCENE_TOOL = {
     },
 }
 
-# Context for the transcriber, which otherwise mishears accented or hesitant speech.
-TRANSCRIBE_PROMPT = (
-    "An English learner, often with an Indian accent, speaking casually to a tutor. "
-    "Transcribe every word exactly as spoken, including grammar mistakes and repeated words."
-)
-
 # Writes the dialogue for a create_scene request, as strict JSON.
 SCENE_PROMPT = """You write short scripted dialogues for English learners to practise
 speaking aloud. Write natural, everyday spoken English at an intermediate level: short
@@ -153,6 +152,10 @@ Correct only the learner's latest message. Use the rest of the conversation, inc
 Kai's replies, as context for what the learner meant.
 
 - Messages are often speech transcripts, so ignore capitalization and punctuation.
+- A spoken message is exactly what the learner said, word for word, mistakes included.
+  Never assume the learner used the correct form. If a word looks like garbled audio
+  rather than a real word, don't correct it; ask the learner to repeat it, and never quote
+  garbled words in mistakes.
 - British and American spellings and usage are both correct; never flag one as a mistake.
 - Flag grammar mistakes, wrong or unnatural word choices, and phrasing a fluent speaker
   would not use.
@@ -559,42 +562,16 @@ def save_feedback(
     )
 
 
-async def transcribe_upload(audio: UploadFile, expected: str | None = None) -> str:
+async def transcribe_upload(audio: UploadFile) -> str:
+    """What the learner said, word for word with mistakes kept (see verbatim.py)."""
     if not audio.filename:
         raise HTTPException(status_code=400, detail="An audio file is required")
-
     audio_data = await audio.read()
-    file_path = None
     try:
-        with tempfile.NamedTemporaryFile(
-            suffix=os.path.splitext(audio.filename)[1], delete=False
-        ) as file:
-            file.write(audio_data)
-            file_path = file.name
-
-        try:
-            prompt = TRANSCRIBE_PROMPT
-            if expected:
-                # In scene practice the line is known; telling the model what it's likely
-                # to hear stops it guessing at accented or hesitant words.
-                prompt += (
-                    " They are saying this line from a script, though their words may differ:"
-                    f' "{expected}"'
-                )
-            log_openai("transcribe")
-            with open(file_path, "rb") as audio_file:
-                transcription = await client.audio.transcriptions.create(
-                    model="gpt-4o-mini-transcribe",
-                    file=audio_file,
-                    language="en",
-                    prompt=prompt,
-                )
-            return transcription.text
-        except Exception as error:
-            raise HTTPException(status_code=502, detail="Audio transcription failed") from error
-    finally:
-        if file_path:
-            os.unlink(file_path)
+        return await asyncio.to_thread(verbatim.transcribe_bytes, audio_data)
+    except Exception as error:
+        logger.exception("Transcribing %s failed", audio.filename)
+        raise HTTPException(status_code=502, detail="Audio transcription failed") from error
 
 
 async def synthesize(
@@ -793,9 +770,11 @@ async def chat(
 @app.post("/transcribe", response_model=TranscribeResponse)
 async def transcribe(
     audio: UploadFile = File(...),
+    # Scene practice still sends the script line. It's deliberately unused: the transcriber
+    # gets no hints, so a line is scored on what the learner said, not on the script.
     expected: str | None = Form(default=None, max_length=1000),
 ) -> TranscribeResponse:
-    return TranscribeResponse(transcript=await transcribe_upload(audio, expected))
+    return TranscribeResponse(transcript=await transcribe_upload(audio))
 
 
 @app.post("/respond", response_model=RespondResponse)

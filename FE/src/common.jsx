@@ -25,6 +25,21 @@ export function Dots() {
   );
 }
 
+// The live draft while the learner speaks (see useLiveCaption): a fixed two-line box that
+// shows the newest words, with words the browser may still revise drawn lighter.
+export function LiveCaption({ caption }) {
+  if (!caption.text) return null;
+  return (
+    <div className="live-caption" aria-live="polite">
+      <p>
+        {caption.confirmed}
+        {caption.confirmed && caption.guess && " "}
+        {caption.guess && <span className="live-guess">{caption.guess}</span>}
+      </p>
+    </div>
+  );
+}
+
 export function MicIcon({ size }) {
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">

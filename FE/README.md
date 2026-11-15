@@ -42,7 +42,7 @@ The app has four views, switched from the header:
 **Scene practice.**
 - Kai's lines play from cached audio, or from `speechSynthesis` when the backend says `scene_tts_provider: "browser"`.
 - Your next line shows above the input. **Hide line** lets you say it from memory (remembered in `localStorage`), and **Hear it** plays it.
-- You speak the line or type it. A spoken line is recorded like Free Talk and sent to `/transcribe` with the script line as `expected`, which helps the transcriber hear accented or hesitant speech. `compareLines` scores it with a word-level edit distance and marks missed, extra and changed words.
+- You speak the line or type it. A spoken line is recorded like Free Talk and sent to `/transcribe` with the script line as `expected`. The backend ignores it, so the line is transcribed word for word and mistakes aren't smoothed toward the script. `compareLines` scores it with a word-level edit distance and marks missed, extra and changed words.
 - A line that scores below the off-script threshold (`0.7` by default, from `/config`) shows the script line.
 - At the end you get your average score, your weakest lines, **Practice again** and **Switch role**. The run is recorded through `/practice-runs`.
 

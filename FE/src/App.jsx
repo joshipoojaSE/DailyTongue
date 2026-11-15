@@ -8,7 +8,15 @@ import {
   messageAudioUrl,
   transcribeAudio,
 } from "./api.js";
-import { Dots, Feedback, KeyboardIcon, MicIcon, mp3Url, parseServerTime } from "./common.jsx";
+import {
+  Dots,
+  Feedback,
+  KeyboardIcon,
+  LiveCaption,
+  MicIcon,
+  mp3Url,
+  parseServerTime,
+} from "./common.jsx";
 import Dashboard from "./Dashboard.jsx";
 import { ExistingScene, SaveScene } from "./SaveScene.jsx";
 import SceneLibrary from "./SceneLibrary.jsx";
@@ -17,6 +25,7 @@ import { DIALOGUE_LINE, parseDialogue, suggestTitle } from "./scene.js";
 import Tongue from "./Tongue.jsx";
 import { useActiveWhile, usePracticeTimer } from "./usePracticeTimer.js";
 import { SILENCE_MS, useRecorder } from "./useRecorder.js";
+import { useLiveCaption } from "./useLiveCaption.js";
 
 let nextId = 1;
 
@@ -245,6 +254,12 @@ export default function App() {
     onSilence: finishRecording,
     onNoSpeech: stopListening,
   });
+  // The words appear as the learner speaks; the backend's transcript replaces them after.
+  const caption = useLiveCaption();
+  // However the recording ends (stop, cancel, no speech, leaving the view), stop the draft.
+  useEffect(() => {
+    if (!isRecording) caption.stop();
+  }, [isRecording]);
   const chatRef = useRef(null);
   const topRef = useRef(null);
   const bottomRef = useRef(null);
@@ -426,14 +441,15 @@ export default function App() {
     }
   }
 
-  async function submitAudio(blob, filename) {
+  async function submitAudio(blob, filename, draft = "") {
     setError("");
 
-    // Show the user's bubble immediately; fill in the text once transcribed.
+    // Show the user's bubble immediately, with the live draft if there is one; fill in
+    // the backend's transcript once it arrives.
     const userId = nextId++;
     setMessages((prev) => [
       ...prev,
-      { id: userId, role: "user", input: "spoken", createdAt: new Date(), pending: true },
+      { id: userId, role: "user", input: "spoken", createdAt: new Date(), pending: true, draft },
     ]);
     setStage("transcribing");
 
@@ -474,8 +490,9 @@ export default function App() {
   }
 
   async function finishRecording() {
+    const draft = caption.stop();
     const result = await stop();
-    if (result && result.blob.size > 0) submitAudio(result.blob, result.filename);
+    if (result && result.blob.size > 0) submitAudio(result.blob, result.filename, draft);
   }
 
   // Nothing was said after tapping the mic, so there's nothing worth transcribing.
@@ -492,6 +509,7 @@ export default function App() {
     try {
       setError("");
       await start();
+      caption.start();
     } catch {
       setError("Microphone access was denied or is unavailable.");
     }
@@ -629,7 +647,14 @@ export default function App() {
                     mood={playingId === m.id ? "talking" : "rest"}
                   />
                   <div className={`bubble ${m.role}`}>
-                    {m.pending ? <Dots /> : dialogue ? <MessageText text={m.text} /> : <p>{m.text}</p>}
+                    {m.pending && m.draft ? (
+                      <>
+                        <p className="draft" title="Live draft: the final transcript is on its way">
+                          {m.draft}
+                        </p>
+                        <Dots />
+                      </>
+                    ) : m.pending ? <Dots /> : dialogue ? <MessageText text={m.text} /> : <p>{m.text}</p>}
                     {m.audioSrc &&
                       (m.fromHistory ? (
                         <audio controls preload="none" src={m.audioSrc} {...audioEvents(m.id)} />
@@ -697,6 +722,7 @@ export default function App() {
                       <span key={i} style={{ height: 8 + level * 22 }} />
                     ))}
                   </div>
+                  <LiveCaption caption={caption} />
                   <p className="listening-hint">
                     {hasSpoken
                       ? `Listening… I'll stop after ${SILENCE_MS / 1000} seconds of quiet`

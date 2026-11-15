@@ -21,15 +21,28 @@ async function parse(res) {
   return res.json();
 }
 
+// Transcription that takes longer than this is given up on, so the app never sits on
+// "Checking your line…" for minutes.
+const TRANSCRIBE_TIMEOUT_MS = 60_000;
+
 /**
  * Sends recorded audio; resolves to { transcript }. expected is the script line in scene
- * practice, which helps the transcriber hear it right.
+ * practice; the backend ignores it, so a line is transcribed as it was said.
  */
-export function transcribeAudio(blob, filename, expected) {
+export async function transcribeAudio(blob, filename, expected) {
   const form = new FormData();
   form.append("audio", blob, filename);
   if (expected) form.append("expected", expected);
-  return request("/transcribe", { body: form });
+  try {
+    return await request("/transcribe", {
+      body: form,
+      signal: AbortSignal.timeout(TRANSCRIBE_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (error.name === "TimeoutError" || error.name === "AbortError")
+      throw new Error("That took too long to transcribe. Please try again, or type it.");
+    throw error;
+  }
 }
 
 /**

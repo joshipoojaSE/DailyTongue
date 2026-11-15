@@ -16,7 +16,7 @@ I built this as a full-stack demo: a **FastAPI** backend that coordinates three 
 | **Free Talk** | Tap the mic and speak, or type. You see your transcript, then hear Kai's spoken reply. | Two requests: `/transcribe` first, then `/respond`, so your words show up before the reply is ready. Recording stops by itself after 4 s of silence. |
 | **Tutor feedback** | An **Ila · Tutor** note under each of your messages: the corrected sentence, each mistake explained, and a more natural way to say it, with 🔊 to hear both. | A separate tutor agent reads the whole conversation and returns **structured output** (Pydantic schema). It runs after Kai's reply, so it never slows that reply down. |
 | **Scenes** | Ask Kai for "a dialogue between Maya and Arjun in a forest at night". Save it, then practise it playing either character. | Kai uses **tool calling** (`create_scene`), and a second prompt writes the scene as strict JSON. Requests are deduplicated with a `cache_key` hash. |
-| **Scene practice** | Say your line. You get a score, with missed, extra and changed words marked. At the end you see your average score and weakest lines. | Your line is transcribed by `/transcribe` with the script line as context, and scoring is a **word-level edit distance** in the browser. Each line's audio is generated once and cached in Postgres, so **a replay costs no OpenAI calls**. |
+| **Scene practice** | Say your line. You get a score, with missed, extra and changed words marked. At the end you see your average score and weakest lines. | Your line is transcribed word for word by `/transcribe` (no script hint, so mistakes aren't smoothed over), and scoring is a **word-level edit distance** in the browser. Each line's audio is generated once and cached in Postgres, so **a replay costs no OpenAI calls**. |
 | **Daily goal** | A ring in the header shows "X of 60 min today", with a "paused" state. | Time counts only while you're actively speaking, typing or listening. A heartbeat goes to the backend every 15 s, and totals are added up per IST day. |
 | **Progress dashboard** | Total, daily average, goal-met days, best day, a bar chart of minutes per day and a day-by-day list, over 7, 30 or 90 days. | `GET /activity?days=N`. The chart is hand-written SVG (no chart library), resizes with the window and can be read with the keyboard. |
 | **History** | Reload the page and the conversation is still there. Older messages load as you scroll up. Each message is labelled with who sent it, whether it was spoken or typed, and the time in IST (for example "You · spoken · 19:40"), with day dividers. | Cursor-based pagination (`?before=<id>&limit=30`). Kai's reply audio is stored, so old replies replay without new TTS calls. |
@@ -42,7 +42,7 @@ Kai never sees Ila's feedback, so the conversation stays natural. Ila stays out 
                          └───────────────┬────────────────────────────────────────────────┘
                                          │  /api/*  (Vite dev proxy)
                          ┌───────────────▼──────────── FastAPI (BE/main.py) ──────────────┐
-  POST /transcribe ─────►│ gpt-4o-mini-transcribe                                          │
+  POST /transcribe ─────►│ local Parakeet on CPU (verbatim.py), no hints: keeps mistakes  │
   POST /respond ────────►│ Kai: gpt-4.1-mini + create_scene tool ──► gpt-4o-mini-tts       │
   POST /…/feedback ─────►│ Ila: gpt-4.1-mini, structured output (Pydantic)                 │
   GET  /scenes/…/audio ─►│ TTS once per line, then served from Postgres                    │
@@ -57,7 +57,7 @@ Kai never sees Ila's feedback, so the conversation stays natural. Ila stays out 
 A Free Talk turn:
 
 ```
-Mic ──► FE ──POST /transcribe──► BE ──► gpt-4o-mini-transcribe ──► { transcript }   (shown right away)
+Mic ──► FE ──POST /transcribe──► BE ──► ffmpeg ──► Parakeet ──► { transcript }   (shown right away)
         FE ──POST /respond─────► BE ──► gpt-4.1-mini ──► gpt-4o-mini-tts ──► { response, audio_base64 }
         FE ──POST /conversations/{id}/feedback──► BE ──► Ila ──► { corrected, mistakes, rephrased }
 ```
@@ -87,7 +87,7 @@ Mic ──► FE ──POST /transcribe──► BE ──► gpt-4o-mini-transc
 | Layer | Tools |
 | ----- | ----- |
 | Backend | Python 3.10+, FastAPI, Pydantic, Uvicorn, OpenAI Python SDK, pg8000, python-dotenv |
-| AI models | `gpt-4o-mini-transcribe` (STT), `gpt-4.1-mini` (Kai, scene writer, Ila), `gpt-4o-mini-tts` (voices) |
+| AI models | NVIDIA `parakeet-tdt-0.6b-v2` (STT, open source, local CPU via ONNX Runtime, no hints so mistakes are kept), `gpt-4.1-mini` (Kai, scene writer, Ila), `gpt-4o-mini-tts` (voices) |
 | Database | Neon (serverless Postgres) |
 | Frontend | React 18, Vite 6, plain CSS, MediaRecorder, Web Audio API, `speechSynthesis` |
 | Tests | pytest (backend), Vitest (frontend) |
@@ -118,7 +118,7 @@ demo/
 
 ## Running it locally
 
-**Prerequisites:** Python 3.10+, Node.js 18+, an OpenAI API key and a Neon (or any Postgres) database.
+**Prerequisites:** Python 3.10+, Node.js 18+, [ffmpeg](https://ffmpeg.org) on PATH (`winget install ffmpeg`), an OpenAI API key and a Neon (or any Postgres) database. The speech-to-text model (~630 MB) downloads on the backend's first start.
 
 ### 1. Backend
 
@@ -173,7 +173,7 @@ Interactive docs are at http://127.0.0.1:8000/docs while the server is running.
 
 | Method | Path | Body | Returns |
 | ------ | ---- | ---- | ------- |
-| POST | `/transcribe` | multipart form, `audio` file, optional `expected` (the script line, in scene practice) | `{ transcript }` |
+| POST | `/transcribe` | multipart form, `audio` file, optional `expected` (sent by scene practice; ignored) | `{ transcript }` |
 | POST | `/respond` | JSON `{ messages: [{ role, content }], conversation_id?, input? }` (`"spoken"` or `"typed"`) | `{ response, audio_base64, conversation_id, user_message_id, message_id, scene?, existing_scene?, scene_request? }` |
 | POST | `/chat` | multipart form, `audio` file, optional `conversation_id` | `{ transcript, response, audio_base64, conversation_id, user_message_id, message_id, feedback }` |
 | POST | `/conversations/{id}/feedback` | JSON `{ messages, message_id? }` | `{ id, message, corrected, mistakes: [{ original, correction, explanation }], rephrased, created_at }` |
@@ -206,6 +206,7 @@ Omit `conversation_id` to start a new conversation, and send the returned one on
 | `SCENE_TTS_PROVIDER` | `BE/.env` | How scene lines are voiced: `openai_cached` (default: made once per line, then reused) or `browser` (`speechSynthesis`, free) |
 | `SCENE_OFFSCRIPT_THRESHOLD` | `BE/.env` | Lines that score below this are marked off-script (default `0.7`) |
 | `SCENE_VOICE_A`, `SCENE_VOICE_B` | `BE/.env` | OpenAI voices for a scene's two characters (default `verse`, `nova`) |
+| `VERBATIM_STT_MODEL` | `BE/.env` | Speech-to-text model, any name [onnx-asr](https://github.com/istupakov/onnx-asr) knows (default `nemo-parakeet-tdt-0.6b-v2`) |
 | `VITE_API_TARGET` | FE (dev) | Backend URL for the dev proxy (default `http://127.0.0.1:8000`) |
 | `VITE_API_BASE` | FE (build) | API URL for a production build hosted separately from the backend |
 

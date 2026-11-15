@@ -1,6 +1,6 @@
 # DailyTongue API (backend)
 
-The FastAPI backend for DailyTongue. It coordinates two AI agents (Kai, the conversational partner, and Ila, the tutor) across OpenAI speech-to-text, chat and text-to-speech. It stores conversations, feedback, scenes and practice time in Neon Postgres, and caches generated audio so repeated practice is free.
+The FastAPI backend for DailyTongue. It coordinates two AI agents (Kai, the conversational partner, and Ila, the tutor) across local Parakeet speech-to-text and OpenAI chat and text-to-speech. It stores conversations, feedback, scenes and practice time in Neon Postgres, and caches generated audio so repeated practice is free.
 
 See the [root README](../README.md) for the product overview and the [frontend README](../FE/README.md) for the UI.
 
@@ -11,8 +11,9 @@ See the [root README](../README.md) for the product overview and the [frontend R
 | [main.py](main.py) | The FastAPI app: agent prompts, Kai's `create_scene` tool, Pydantic request and response models, every endpoint, table creation on startup, and the OpenAI call log |
 | [scenes.py](scenes.py) | Scene models, `scene_problem` validation, `cache_key`, voice assignment, and turning a scene into chat text. **Uses neither the database nor OpenAI**, so it's unit-tested on its own. |
 | [activity.py](activity.py) | Practice-time heartbeats: `split_by_day` (splits seconds at midnight IST) and `add_activity` (an upsert into `practice_time`) |
+| [verbatim.py](verbatim.py) | Speech-to-text: loads NVIDIA Parakeet (`nemo-parakeet-tdt-0.6b-v2`, 8-bit, ONNX Runtime) once at startup and warms it up, decodes the browser's audio with ffmpeg to 16 kHz mono, and transcribes it with no prompt or script hint, so grammar mistakes are kept (recordings over 30 s are split at pauses). On Windows it also opts out of background power throttling, which otherwise makes transcription about 10× slower while the terminal is behind the browser |
 | [db.py](db.py) | A small connection pool on **pg8000** that health-checks connections and retires stale ones (Neon drops idle connections) |
-| [tests/](tests/) | pytest suites for `activity.py` and `scenes.py` |
+| [tests/](tests/) | pytest suites for `activity.py`, `scenes.py` and `verbatim.py` |
 
 ## How a request flows
 
@@ -77,7 +78,10 @@ SCENE_TTS_PROVIDER=openai_cached   # or browser: the frontend uses speechSynthes
 SCENE_OFFSCRIPT_THRESHOLD=0.7      # lines that score below this are marked off-script
 SCENE_VOICE_A=verse                # the scene's first character
 SCENE_VOICE_B=nova                 # the second
+VERBATIM_STT_MODEL=nemo-parakeet-tdt-0.6b-v2   # the speech-to-text model (any onnx-asr name)
 ```
+
+Speech-to-text runs locally, so [ffmpeg](https://ffmpeg.org) must be on PATH (`winget install ffmpeg`) to decode the browser's webm/m4a audio. The model (~630 MB) downloads on first start, loads in a few seconds after that, and the app won't start if it can't load.
 
 ## Run
 

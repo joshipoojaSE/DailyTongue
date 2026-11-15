@@ -1,14 +1,15 @@
 // Scene practice: the learner plays one character of a saved scene and Kai plays the other.
-// A spoken line is transcribed by OpenAI, with the script line as context, then checked in
-// the browser. Kai's lines play from stored audio (or the browser's own speech). Ila, the
+// A spoken line is transcribed word for word by the backend's local model (no script
+// hint, so mistakes aren't smoothed over), then checked in the browser. Kai's lines play from stored audio (or the browser's own speech). Ila, the
 // tutor, stays out of scenes.
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { finishRun, getScene, sceneLineAudioUrl, startRun, transcribeAudio } from "./api.js";
-import { BackButton, KeyboardIcon, MicIcon } from "./common.jsx";
+import { BackButton, KeyboardIcon, LiveCaption, MicIcon } from "./common.jsx";
 import { compareLines } from "./scene.js";
 import Tongue from "./Tongue.jsx";
 import { useActiveWhile } from "./usePracticeTimer.js";
 import { SILENCE_MS, useRecorder } from "./useRecorder.js";
+import { useLiveCaption } from "./useLiveCaption.js";
 
 const recordingSupported =
   typeof window !== "undefined" &&
@@ -213,6 +214,12 @@ export default function ScenePractice({
     onSilence: finishRecording,
     onNoSpeech: stopListening,
   });
+  // The words appear as the learner speaks; only the backend's transcript is scored.
+  const caption = useLiveCaption();
+  // However the recording ends (stop, cancel, no speech, leaving the scene), stop the draft.
+  useEffect(() => {
+    if (!isRecording) caption.stop();
+  }, [isRecording]);
 
   // Listening to Kai's lines (or hearing your own), and saying yours, are practice too.
   useActiveWhile(playingId !== null || isRecording, markActive);
@@ -427,6 +434,7 @@ export default function ScenePractice({
     setError("");
     try {
       await start();
+      caption.start();
     } catch {
       setError("Microphone access was denied or is unavailable. Type your line instead.");
     }
@@ -435,6 +443,7 @@ export default function ScenePractice({
   async function finishRecording() {
     const { token } = runRef.current;
     const line = scene.lines[index];
+    caption.stop();
     const result = await stop();
     if (!result || result.blob.size === 0) return;
     setTranscribing(true);
@@ -611,6 +620,11 @@ export default function ScenePractice({
               <div className="listening" role="status">
                 <Tongue size={40} mood="thinking" />
                 <div className="listening-body">
+                  {caption.text && (
+                    <div className="live-caption draft" title="Live draft: your line is scored on the final transcript">
+                      <p>{caption.text}</p>
+                    </div>
+                  )}
                   <p className="listening-hint">Checking your line…</p>
                 </div>
               </div>
@@ -624,6 +638,7 @@ export default function ScenePractice({
                         <span key={i} style={{ height: 8 + level * 22 }} />
                       ))}
                     </div>
+                    <LiveCaption caption={caption} />
                     <p className="listening-hint">
                       {hasSpoken
                         ? `Tap ■ when you've finished, or I'll stop after ${SILENCE_MS / 1000} seconds of quiet`
