@@ -228,7 +228,7 @@ Interactive docs are at http://127.0.0.1:8000/docs while the server is running.
 | GET | `/config` | — | `{ scene_tts_provider, offscript_threshold, goal_minutes }` |
 | POST | `/conversations/{id}/scenes` | JSON `{ situation, topic, characters, line_count, request? }` | Writes a new scene even though a saved one matched: `{ message_id, response, scene }` |
 | POST | `/scenes` | JSON `{ title, characters: [a, b], lines: [{ speaker, text }], situation?, topic?, source_message_id? }` | The saved scene with its lines |
-| GET | `/scenes` | — | `[{ id, title, situation, topic, characters, line_count, practice_count, last_practiced_at, source_message_id, created_at }]` |
+| GET | `/scenes` | — | `[{ id, number, title, situation, topic, characters, line_count, practice_count, last_practiced_at, source_message_id, created_at }]`, last practised first. `number` is the order scenes were saved in, from 1; it never changes and isn't reused after a delete |
 | GET | `/scenes/{id}` | — | The scene with `lines: [{ id, line_no, speaker, text, voice, has_audio }]` |
 | PATCH | `/scenes/{id}` | JSON `{ title }` | The renamed scene |
 | DELETE | `/scenes/{id}` | — | `{ id }`. Also deletes its lines, their audio and its practice runs |
