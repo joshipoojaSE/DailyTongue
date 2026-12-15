@@ -6,7 +6,7 @@ import os
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Literal
+from typing import Annotated, Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Query, Response, UploadFile
@@ -17,7 +17,7 @@ load_dotenv()
 
 # Loaded after .env, since scenes reads its voice settings from the environment.
 import verbatim  # noqa: E402
-from activity import MAX_HEARTBEAT_SECONDS, add_activity, today  # noqa: E402
+from activity import MAX_HEARTBEAT_SECONDS, add_activity, lifetime, today  # noqa: E402
 from db import ConnectionPool  # noqa: E402
 from scenes import (  # noqa: E402
     GeneratedScene,
@@ -276,10 +276,19 @@ class DayProgress(BaseModel):
     minutes: int
 
 
+class Lifetime(BaseModel):
+    minutes: int
+    # Days with at least a minute of practice, and the first of them (None before any).
+    days_practised: int
+    first_day: str | None
+
+
 class Progress(BaseModel):
     goal_minutes: int
     # Oldest first, ending with today.
     days: list[DayProgress]
+    # All practice so far, whichever days were asked for.
+    lifetime: Lifetime
 
 
 class SpeakRequest(BaseModel):
@@ -1196,22 +1205,35 @@ def get_activity_today() -> ActivityToday:
 
 @app.get("/activity", response_model=Progress)
 def activity_by_day(
-    days: int = Query(default=7, ge=1, le=366, description="How many days, ending today"),
+    days: Annotated[
+        Annotated[int, Field(ge=1, le=366)] | Literal["all"],
+        Query(description="How many days, ending today, or all since the first practice"),
+    ] = 7,
 ) -> Progress:
-    """Minutes practised on each of the last `days` days (IST), oldest first."""
-    first_day = today() - timedelta(days=days - 1)
+    """Minutes practised on each of the last `days` days (IST), oldest first, and the
+    total of all practice so far."""
     with pool.connection() as conn:
         rows = conn.execute(
-            "SELECT day, SUM(seconds) AS seconds FROM practice_time"
-            " WHERE day >= %s GROUP BY day",
-            (first_day,),
+            "SELECT day, SUM(seconds) AS seconds FROM practice_time GROUP BY day"
         ).fetchall()
 
     active = {row["day"]: row["seconds"] for row in rows}
+    first_practised, days_practised, total_minutes = lifetime(active)
+    last_day = today()
+    if days == "all":
+        first_day = first_practised or last_day
+        days = (last_day - first_day).days + 1
+    else:
+        first_day = last_day - timedelta(days=days - 1)
     return Progress(
         goal_minutes=DAILY_GOAL_MINUTES,
         days=[
             DayProgress(date=day.isoformat(), minutes=active.get(day, 0) // 60)
             for day in (first_day + timedelta(days=i) for i in range(days))
         ],
+        lifetime=Lifetime(
+            minutes=total_minutes,
+            days_practised=days_practised,
+            first_day=first_practised.isoformat() if first_practised else None,
+        ),
     )

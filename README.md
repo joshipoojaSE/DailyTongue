@@ -18,7 +18,7 @@ I built this as a full-stack demo: a **FastAPI** backend that coordinates three 
 | **Scenes** | Ask Kai for "a dialogue between Maya and Arjun in a forest at night". Save it, then practise it playing either character. | Kai uses **tool calling** (`create_scene`), and a second prompt writes the scene as strict JSON. Requests are deduplicated with a `cache_key` hash. |
 | **Scene practice** | Say your line. You get a score, with missed, extra and changed words marked. At the end you see your average score and weakest lines. | Your line is transcribed word for word by `/transcribe` (no script hint, so mistakes aren't smoothed over), and scoring is a **word-level edit distance** in the browser. Each line's audio is generated once and cached in Postgres, so **a replay costs no OpenAI calls**. |
 | **Daily goal** | A ring in the header shows "X of 60 min today", with a "paused" state. | Time counts only while you're actively speaking, typing or listening. A heartbeat goes to the backend every 15 s, and totals are added up per IST day. |
-| **Progress dashboard** | Total, daily average, goal-met days, best day, a bar chart of minutes per day and a day-by-day list, over 7, 30 or 90 days. | `GET /activity?days=N`. The chart is hand-written SVG (no chart library), resizes with the window and can be read with the keyboard. |
+| **Progress dashboard** | A lifetime total that is always shown, then total, daily average, goal-met days, best day, a bar chart of minutes per day and a day-by-day list, over 7, 30 or 90 days. "All time" groups the chart and list by month; each month opens to show its days. | `GET /activity?days=N` or `days=all`. The chart is hand-written SVG (no chart library), resizes with the window and can be read with the keyboard. |
 | **History** | Reload the page and the conversation is still there. Older messages load as you scroll up. Each message is labelled with who sent it, whether it was spoken or typed, and the time in IST (for example "You · spoken · 19:40"), with day dividers. | Cursor-based pagination (`?before=<id>&limit=30`). Kai's reply audio is stored, so old replies replay without new TTS calls. |
 | **Mascot** | A small animated tongue that listens, thinks, talks, cheers or says "oops" depending on what's happening. Ila's version wears glasses. | An SVG component driven by a `mood` prop. While you record, its mouth opens with the live mic level. |
 
@@ -151,6 +151,7 @@ demo/
     └── src/
         ├── App.jsx         Free Talk chat, header, switching between views
         ├── Dashboard.jsx   progress dashboard and SVG chart
+        ├── progress.js     durations and month totals for the dashboard (+ progress.test.js)
         ├── SceneLibrary.jsx · SaveScene.jsx · ScenePractice.jsx
         ├── scene.js        dialogue parser and line scoring (+ scene.test.js)
         ├── useRecorder.js · usePracticeTimer.js
@@ -236,7 +237,7 @@ Interactive docs are at http://127.0.0.1:8000/docs while the server is running.
 | PATCH | `/practice-runs/{id}` | JSON `{ avg_score, active_seconds }` | Finishes the run and counts it in the scene's `practice_count` |
 | POST | `/activity` | JSON `{ seconds (1–120), mode: "free_talk" \| "scene", scene_id?, conversation_id? }` | Today's `{ date, seconds, goal_minutes }` |
 | GET | `/activity/today` | — | Today's `{ date, seconds, goal_minutes }` |
-| GET | `/activity` | query `days`? (1–366, default 7) | `{ goal_minutes, days: [{ date, minutes }] }`, oldest first |
+| GET | `/activity` | query `days`? (1–366 or `all`, default 7) | `{ goal_minutes, days: [{ date, minutes }], lifetime: { minutes, days_practised, first_day } }`, days oldest first; `lifetime` covers all practice whatever `days` is |
 
 Omit `conversation_id` to start a new conversation, and send the returned one on later turns. Audio is returned as base64 MP3. Uploads can be WAV, MP3, M4A or WEBM.
 

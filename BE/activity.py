@@ -41,5 +41,13 @@ def add_activity(conn, conversation_id: str | None, end: datetime, seconds: int)
         )
 
 
+def lifetime(totals: dict[date, int]) -> tuple[date | None, int, int]:
+    """The first day practised, how many days were, and the total minutes, from each day's
+    seconds. Like the dashboard's days, a day counts in whole minutes, so under a minute is
+    no practice and the days' minutes add up to the total."""
+    minutes = {day: seconds // 60 for day, seconds in totals.items() if seconds >= 60}
+    return min(minutes, default=None), len(minutes), sum(minutes.values())
+
+
 def today() -> date:
     return datetime.now(IST).date()

@@ -235,7 +235,30 @@ body {
   color: var(--ink);
 }
 
-/* 7 / 30 / 90 days. */
+/* All practice so far, above the range's own report. */
+.lifetime {
+  padding: 14px 18px 16px;
+  background: var(--accent-soft);
+  border: 2px solid var(--border);
+  border-radius: 18px;
+  box-shadow: 0 3px 0 var(--ledge);
+}
+
+.lifetime p {
+  margin: 0;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.lifetime strong {
+  margin-right: 8px;
+  font-size: 2.1rem;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+/* 7 / 30 / 90 days / all time. */
 .range {
   display: flex;
   gap: 4px;
@@ -509,6 +532,60 @@ body {
   font-size: 0.85rem;
   font-weight: 800;
   color: #25734b;
+}
+
+/* A month of the all-time list: a row like a day's, which opens to show its days. */
+.month + .month {
+  border-top: 1px solid #f5e8e2;
+}
+
+.month-row {
+  display: grid;
+  grid-template-columns: 16px 1fr 6.5rem 8rem;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 0;
+  list-style: none;
+}
+
+.month-row::-webkit-details-marker {
+  display: none;
+}
+
+summary.month-row {
+  cursor: pointer;
+}
+
+summary.month-row:hover .day-list-name {
+  color: var(--accent-ledge);
+}
+
+.month-arrow {
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+
+.month[open] .month-arrow {
+  transform: rotate(90deg);
+}
+
+.month-row .day-list-name {
+  grid-column: 2;
+  font-weight: 800;
+}
+
+.month.none .month-row > span {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.month .day-list {
+  margin: 0 0 12px 28px;
+}
+
+/* Lines the days' times up with the month's. */
+.month .day-list li {
+  grid-template-columns: 1fr 6.5rem 8rem;
 }
 
 .chat-inner {
@@ -1755,5 +1832,29 @@ button:disabled {
 
   .scene-tools {
     margin-left: 0;
+  }
+
+  .range {
+    width: 100%;
+  }
+
+  .range button {
+    flex: 1;
+    padding-inline: 4px;
+    white-space: nowrap;
+  }
+
+  .month-row {
+    grid-template-columns: 16px 1fr 5rem 6.5rem;
+    gap: 8px;
+  }
+
+  .month .day-list {
+    margin-left: 24px;
+  }
+
+  .month .day-list li {
+    grid-template-columns: 1fr 5rem 6.5rem;
+    gap: 8px;
   }
 }

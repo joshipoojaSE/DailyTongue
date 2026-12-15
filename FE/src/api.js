@@ -208,8 +208,10 @@ export function getActivityToday() {
 }
 
 /**
- * Minutes practised on each of the last `days` days (IST); resolves to
- * { goal_minutes, days: [{ date: "YYYY-MM-DD", minutes }] }, oldest first, ending today.
+ * Minutes practised on each of the last `days` days (IST), or since the first practice if
+ * `days` is "all"; resolves to { goal_minutes, days: [{ date: "YYYY-MM-DD", minutes }],
+ * lifetime: { minutes, days_practised, first_day } }, days oldest first, ending today.
+ * lifetime covers all practice whatever `days` is; its first_day is null before any.
  */
 export function getActivity(days) {
   return get(`/activity?days=${days}`);

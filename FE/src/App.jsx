@@ -798,7 +798,7 @@ export default function App() {
         </form>
       </footer>
 
-      {view === "progress" && <Dashboard onBack={() => showView("chat")} />}
+      {view === "progress" && <Dashboard today={timer.today} onBack={() => showView("chat")} />}
 
       {view === "scenes" && (
         <SceneLibrary

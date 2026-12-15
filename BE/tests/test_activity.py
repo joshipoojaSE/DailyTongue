@@ -1,6 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 
-from activity import IST, NO_CONVERSATION, add_activity, split_by_day
+from activity import IST, NO_CONVERSATION, add_activity, lifetime, split_by_day
 
 
 class FakeConnection:
@@ -75,3 +75,17 @@ def test_practice_before_the_first_message_is_kept_and_counted_in_the_day():
     add_activity(conn, "c1", ist(2026, 10, 19, 9, 0, 15), 15)
     assert conn.rows[(NO_CONVERSATION, date(2026, 10, 19))] == 15
     assert conn.day_totals() == {date(2026, 10, 19): 30}
+
+
+def test_lifetime_without_practice():
+    assert lifetime({}) == (None, 0, 0)
+
+
+def test_lifetime_adds_up_whole_minutes_per_day():
+    totals = {date(2026, 10, 19): 119, date(2025, 12, 31): 3600, date(2026, 1, 1): 90}
+    assert lifetime(totals) == (date(2025, 12, 31), 3, 62)
+
+
+def test_lifetime_ignores_days_under_a_minute():
+    totals = {date(2026, 10, 18): 59, date(2026, 10, 19): 60}
+    assert lifetime(totals) == (date(2026, 10, 19), 1, 1)
