@@ -129,8 +129,9 @@ export function createScene(scene) {
 }
 
 /**
- * Resolves to the saved scenes: [{ id, title, situation, topic, characters, line_count,
- * practice_count, source_message_id, last_practiced_at, created_at }], latest first.
+ * Resolves to the saved scenes: [{ id, number, title, situation, topic, characters,
+ * line_count, practice_count, source_message_id, last_practiced_at, created_at }], latest
+ * practised first. number is the order they were saved in, from 1, and never changes.
  */
 export function getScenes() {
   return get("/scenes");

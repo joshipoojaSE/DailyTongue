@@ -1500,7 +1500,35 @@ button:disabled {
   border-color: var(--accent);
 }
 
+.scene-count {
+  color: var(--muted);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.scene-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+/* The scene's fixed number. Quieter than the practice buttons. */
+.scene-number {
+  flex: none;
+  min-width: 2.9rem;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-ledge);
+  font-size: 0.9rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
 .scene-card h3 {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   font-family: "Fredoka", "Nunito", "Segoe UI", system-ui, sans-serif;
   font-size: 1.25rem;
@@ -1543,8 +1571,18 @@ button:disabled {
 }
 
 .scene-rename {
+  flex: 1;
+  min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
+}
+
+/* Takes the whole line on a phone, with the buttons below. */
+.scene-rename input {
+  flex: 1 1 12rem;
+  width: auto;
+  min-width: 0;
 }
 
 /* Scene practice. */

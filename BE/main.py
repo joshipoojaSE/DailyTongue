@@ -321,6 +321,8 @@ class SceneUpdate(BaseModel):
 
 class SceneSummary(BaseModel):
     id: int
+    # 1 for the first scene saved, and so on. Never changes, and isn't reused after a delete.
+    number: int
     title: str
     situation: str
     topic: str
@@ -450,6 +452,25 @@ def init_db() -> None:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT now()
             )
             """
+        )
+        # A scene's number, shown in My Scenes: 1 for the first one saved, and so on. It is
+        # stored, and comes from a sequence, so that it never changes and a deleted scene's
+        # number isn't used again. Scenes from before numbers get theirs in saved order.
+        conn.execute("CREATE SEQUENCE IF NOT EXISTS scene_number_seq")
+        conn.execute("ALTER TABLE scenes ADD COLUMN IF NOT EXISTS number INTEGER")
+        numbered = conn.execute(
+            """
+            UPDATE scenes SET number = ranked.n
+            FROM (SELECT id, row_number() OVER (ORDER BY created_at, id) AS n FROM scenes) ranked
+            WHERE scenes.id = ranked.id AND scenes.number IS NULL
+            RETURNING scenes.number
+            """
+        ).fetchall()
+        if numbered:
+            conn.execute("SELECT setval('scene_number_seq', (SELECT max(number) FROM scenes))")
+        conn.execute(
+            "ALTER TABLE scenes ALTER COLUMN number SET DEFAULT nextval('scene_number_seq'),"
+            " ALTER COLUMN number SET NOT NULL"
         )
         # audio is the line's MP3, made the first time it's needed and kept for good.
         conn.execute(
@@ -929,7 +950,7 @@ async def write_new_scene(
 
 
 SCENE_COLUMNS = (
-    "s.id, s.title, s.situation, s.topic, s.char_a, s.char_b, s.practice_count,"
+    "s.id, s.number, s.title, s.situation, s.topic, s.char_a, s.char_b, s.practice_count,"
     " s.source_message_id, s.last_practiced_at, s.created_at,"
     " (SELECT count(*) FROM scene_lines l WHERE l.scene_id = s.id) AS line_count"
 )
@@ -938,6 +959,7 @@ SCENE_COLUMNS = (
 def row_to_scene(row: dict) -> SceneSummary:
     return SceneSummary(
         id=row["id"],
+        number=row["number"],
         title=row["title"],
         situation=row["situation"],
         topic=row["topic"],

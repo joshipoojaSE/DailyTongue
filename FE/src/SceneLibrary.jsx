@@ -11,6 +11,13 @@ const practisedFormat = new Intl.DateTimeFormat("en-GB", {
   month: "short",
 });
 
+const createdFormat = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
 function practiceLabel(scene) {
   if (!scene.practice_count) return "Not practised yet";
   const times = scene.practice_count === 1 ? "once" : `${scene.practice_count} times`;
@@ -57,32 +64,40 @@ function SceneCard({ scene, focused, onPractice, onRenamed, onDeleted }) {
 
   return (
     <li className={`scene-card ${focused ? "focused" : ""}`} ref={ref}>
-      {mode === "renaming" ? (
-        <form className="scene-rename" onSubmit={rename}>
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            maxLength={200}
-            aria-label="Scene title"
-            autoFocus
-          />
-          <button type="submit" className="pill" disabled={!title.trim()}>
-            Save
-          </button>
-          <button
-            type="button"
-            className="pill quiet"
-            onClick={() => {
-              setTitle(scene.title);
-              setMode("idle");
-            }}
-          >
-            Cancel
-          </button>
-        </form>
-      ) : (
-        <h3>{scene.title}</h3>
-      )}
+      <div className="scene-heading">
+        <span
+          className="scene-number"
+          title={`Scene ${scene.number}, created ${createdFormat.format(parseServerTime(scene.created_at))}`}
+        >
+          #{scene.number}
+        </span>
+        {mode === "renaming" ? (
+          <form className="scene-rename" onSubmit={rename}>
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              maxLength={200}
+              aria-label="Scene title"
+              autoFocus
+            />
+            <button type="submit" className="pill" disabled={!title.trim()}>
+              Save
+            </button>
+            <button
+              type="button"
+              className="pill quiet"
+              onClick={() => {
+                setTitle(scene.title);
+                setMode("idle");
+              }}
+            >
+              Cancel
+            </button>
+          </form>
+        ) : (
+          <h3>{scene.title}</h3>
+        )}
+      </div>
 
       <p className="scene-meta">
         <span>
@@ -215,6 +230,11 @@ export default function SceneLibrary({ focusId, onPractice, onBack }) {
         <BackButton onClick={onBack}>Back to chat</BackButton>
         <div className="dashboard-heading">
           <h2>My Scenes</h2>
+          {scenes?.length > 0 && (
+            <span className="scene-count">
+              {scenes.length} {scenes.length === 1 ? "scene" : "scenes"}
+            </span>
+          )}
         </div>
         {body}
       </div>
